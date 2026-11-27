@@ -85,7 +85,7 @@ function DashboardShell() {
 
   return (
     <Dashboard
-      key={`${selection.source}:${selection.include_real}`}
+      key={selection.source}
       selection={selection}
       onSelection={setSelection}
     />
@@ -128,6 +128,10 @@ function Dashboard({
   const prevDangerIds = useRef<Set<string> | null>(null);
   const [alertToast, setAlertToast] = useState<string | null>(null);
   const sharedAutoRan = useRef(false);
+
+  useEffect(() => {
+    prevDangerIds.current = null;
+  }, [selection.source, selection.include_real]);
 
   useEffect(() => {
     const stations = flood.data?.stations;
