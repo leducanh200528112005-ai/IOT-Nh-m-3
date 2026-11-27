@@ -393,7 +393,9 @@ def _prune_osrm_backtracks(
     return line, dist, dur, merged_steps
 
 
-def _parse_osrm_response(resp: httpx.Response, vehicle: str, settings: Any, lang: str) -> list[tuple[LineString, float, float, list[dict]]]:
+def _parse_osrm_response(
+    resp: httpx.Response, vehicle: str, settings: Any, lang: str, *, prune_backtracks: bool = True,
+) -> list[tuple[LineString, float, float, list[dict]]]:
     if resp.status_code != 200:
         logger.warning("OSRM returned HTTP %s", resp.status_code)
         return []
@@ -432,8 +434,10 @@ def _parse_osrm_response(resp: httpx.Response, vehicle: str, settings: Any, lang
                     "name": str(st.get("name", "")),
                     "location": st.get("maneuver", {}).get("location", [0, 0]),
                 })
-        line, clean_dist, clean_dur, clean_steps = _prune_osrm_backtracks(coords, steps, dur_ratio)
-        routes.append((line, clean_dist, clean_dur, clean_steps))
+        if prune_backtracks:
+            routes.append(_prune_osrm_backtracks(coords, steps, dur_ratio))
+        else:
+            routes.append((LineString(coords), dist, dur, steps))
     return routes
 
 
@@ -668,14 +672,17 @@ def _select_non_intersecting(
     return candidates
 
 
-def query_osrm(points: list[list[float]], client: httpx.Client, settings: Any, vehicle: str = "car", lang: str = "vi"):
+def query_osrm(
+    points: list[list[float]], client: httpx.Client, settings: Any, vehicle: str = "car",
+    lang: str = "vi", *, prune_backtracks: bool = True,
+):
     base = getattr(settings, "osrm_base_url", "https://router.project-osrm.org").rstrip("/")
     timeout = getattr(settings, "osrm_timeout_seconds", 3.0)
     coords_str = ";".join(f"{p[0]:.6f},{p[1]:.6f}" for p in points)
     url = f"{base}/route/v1/driving/{coords_str}?overview=full&geometries=geojson&alternatives=true&steps=true"
     try:
         resp = client.get(url, timeout=timeout)
-        return _parse_osrm_response(resp, vehicle, settings, lang)
+        return _parse_osrm_response(resp, vehicle, settings, lang, prune_backtracks=prune_backtracks)
     except (httpx.RequestError, ValueError, KeyError, IndexError, TypeError) as exc:
         logger.warning("OSRM query failed: %s", exc)
         return []
@@ -707,7 +714,10 @@ def _finalize_fallback(request, settings, current, candidates, engine, profile):
     )
 
 
-def find_route_osrm(request: RouteRequest, settings, get_snapshot, client: httpx.Client) -> dict:
+def find_route_osrm(
+    request: RouteRequest, settings, get_snapshot, client: httpx.Client, *,
+    use_waypoints: bool = True, prune_backtracks: bool = True,
+) -> dict:
     data = get_snapshot()
     vehicle = getattr(request, "vehicle", "car")
     lang = getattr(request, "lang", "vi")
@@ -718,13 +728,17 @@ def find_route_osrm(request: RouteRequest, settings, get_snapshot, client: httpx
     end_pt = request.end.coordinates()
     logger.info("OSRM fallback routing %s: %s -> %s", vehicle, start_pt, end_pt)
 
-    direct = query_osrm([start_pt, end_pt], client, settings, vehicle=vehicle, lang=lang)
+    options = {} if prune_backtracks else {"prune_backtracks": False}
+    direct = query_osrm([start_pt, end_pt], client, settings, vehicle=vehicle, lang=lang, **options)
     candidates = _select_non_intersecting(direct, start_pt, end_pt, zones)
-    if not candidates and not zones.is_empty:
+    if use_waypoints and len(candidates) < 3 and not zones.is_empty:
         for wp in _build_osrm_detour_waypoints(start_pt, end_pt, zones):
-            detour = query_osrm([start_pt, wp, end_pt], client, settings, vehicle=vehicle, lang=lang)
-            candidates = _select_non_intersecting(detour, start_pt, end_pt, zones)
-            if candidates:
+            detour = query_osrm([start_pt, wp, end_pt], client, settings, vehicle=vehicle, lang=lang, **options)
+            detour_cands = _select_non_intersecting(detour, start_pt, end_pt, zones)
+            for dc in detour_cands:
+                if not any(abs(dc[0] - c[0]) < 40.0 for c in candidates):
+                    candidates.append(dc)
+            if len(candidates) >= 3:
                 break
 
     if not candidates:
@@ -748,11 +762,14 @@ async def async_find_route_osrm(request: RouteRequest, settings, get_snapshot, c
 
     direct = await async_query_osrm([start_pt, end_pt], client, settings, vehicle=vehicle, lang=lang)
     candidates = _select_non_intersecting(direct, start_pt, end_pt, zones)
-    if not candidates and not zones.is_empty:
+    if len(candidates) < 3 and not zones.is_empty:
         for wp in _build_osrm_detour_waypoints(start_pt, end_pt, zones):
             detour = await async_query_osrm([start_pt, wp, end_pt], client, settings, vehicle=vehicle, lang=lang)
-            candidates = _select_non_intersecting(detour, start_pt, end_pt, zones)
-            if candidates:
+            detour_cands = _select_non_intersecting(detour, start_pt, end_pt, zones)
+            for dc in detour_cands:
+                if not any(abs(dc[0] - c[0]) < 40.0 for c in candidates):
+                    candidates.append(dc)
+            if len(candidates) >= 3:
                 break
 
     if not candidates:
@@ -791,12 +808,14 @@ def find_route_valhalla(request: RouteRequest, settings, get_snapshot, client: h
         return find_route_osrm(request, settings, get_snapshot, client)
 
     candidates = _select_non_intersecting(trips, start_pt, end_pt, zones)
-    if not candidates and features:
+    if len(candidates) < 3 and features:
         corridor = trips[0][0] if trips else LineString([start_pt, end_pt])
         kept = _corridor_feature_subset(features, corridor, base_scale)
         try:
             trips2 = query(kept, force_full=True)
-            candidates = _select_non_intersecting(trips2, start_pt, end_pt, zones)
+            for item in _select_non_intersecting(trips2, start_pt, end_pt, zones):
+                if not any(abs(item[0] - c[0]) < 30.0 for c in candidates):
+                    candidates.append(item)
         except (httpx.RequestError, ValueError, KeyError, IndexError, TypeError) as exc:
             logger.warning("Valhalla corridor retry failed: %s", exc)
 
@@ -836,12 +855,14 @@ async def async_find_route_valhalla(request: RouteRequest, settings, get_snapsho
         return await async_find_route_osrm(request, settings, get_snapshot, client)
 
     candidates = _select_non_intersecting(trips, start_pt, end_pt, zones)
-    if not candidates and features:
+    if len(candidates) < 3 and features:
         corridor = trips[0][0] if trips else LineString([start_pt, end_pt])
         kept = _corridor_feature_subset(features, corridor, base_scale)
         try:
             trips2 = await query(kept, force_full=True)
-            candidates = _select_non_intersecting(trips2, start_pt, end_pt, zones)
+            for item in _select_non_intersecting(trips2, start_pt, end_pt, zones):
+                if not any(abs(item[0] - c[0]) < 30.0 for c in candidates):
+                    candidates.append(item)
         except (httpx.RequestError, ValueError, KeyError, IndexError, TypeError) as exc:
             logger.warning("Async Valhalla corridor retry failed: %s", exc)
 

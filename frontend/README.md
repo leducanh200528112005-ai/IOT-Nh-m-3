@@ -44,7 +44,6 @@ Mặc định dùng tile OSM; cần giữ attribution và tuân thủ chính sá
 - Trạm đã có số đo không xóa được (lỗi 409); dùng **Trạm đang hoạt động** để tắt thay vì xóa, giữ nguyên lịch sử.
 - Sau khi tạo trạm, nạp cùng `device_id` vào firmware ESP32. Mosquitto dùng chung tài khoản `station`, không cần sửa ACL.
 - API này chưa có đăng nhập và sửa được trạm thật: chỉ dùng local/LAN tin cậy.
-
 # Dự báo Two-Stage trên bản đồ
 
 - Bấm marker để xem số đo hiện tại, độ sâu dự báo sau 10 phút, giờ dự báo và xác suất đạt ngưỡng mô hình 10 cm. Hộp thoại lịch sử hiển thị điểm dự báo nếu có.

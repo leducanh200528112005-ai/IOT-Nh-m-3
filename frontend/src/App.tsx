@@ -9,8 +9,9 @@ import StationList from './components/StationList';
 import StationsPage from './components/StationsPage';
 import StatusBanner from './components/StatusBanner';
 import DemoPage from './components/demo/DemoPage';
-import { REPLAY_LABEL } from './config';
+import { REPLAY_LABEL, ROUTE_STALE_GRACE_PERIOD_MS } from './config';
 import { useFloodZones } from './hooks/useFloodZones';
+import { useNow } from './hooks/useNow';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import { loadCachedRoute, useSafeRoute } from './hooks/useSafeRoute';
 import { useTheme } from './hooks/useTheme';
@@ -110,6 +111,7 @@ function Dashboard({
   const flood = useFloodZones(selection);
   const online = useOnlineStatus();
   const route = useSafeRoute(cached?.state);
+  const now = useNow(1000);
 
   const [origin, setOrigin] = useState<LatLng | null>(sharedOrigin ?? cached?.origin ?? null);
   const [destination, setDestination] = useState<LatLng | null>(sharedDest ?? cached?.destination ?? null);
@@ -162,11 +164,18 @@ function Dashboard({
   };
 
   // Cảnh báo tuyến lỗi thời; KHÔNG tự gọi lại backend mỗi lần poll.
+  // Trong 1 phút 30 giây (90s) đầu sau khi tính, giữ tuyến luôn hợp lệ để người dùng kịp quan sát/di chuyển.
+  const calculatedAtMs = route.state.result?.calculated_at ? Date.parse(route.state.result.calculated_at) : null;
+  const isWithinGracePeriod = calculatedAtMs !== null && !Number.isNaN(calculatedAtMs) && (now - calculatedAtMs < ROUTE_STALE_GRACE_PERIOD_MS);
+
   let outdatedReason: string | null = null;
   if (route.state.status === 'ok') {
-    if (flood.version !== route.state.floodVersion) outdatedReason = 'dữ liệu vùng ngập đã thay đổi kể từ lúc tính.';
-    else if (!online || flood.noRecentPoll || flood.expired || !flood.data?.routing_data_sufficient) {
-      outdatedReason = 'dữ liệu vùng ngập hiện không còn đủ mới và hợp lệ.';
+    if (!isWithinGracePeriod) {
+      if (flood.version !== route.state.floodVersion) {
+        outdatedReason = 'dữ liệu vùng ngập đã thay đổi kể từ lúc tính.';
+      } else if (!online || flood.noRecentPoll || flood.expired || !flood.data?.routing_data_sufficient) {
+        outdatedReason = 'dữ liệu vùng ngập hiện không còn đủ mới và hợp lệ.';
+      }
     }
   }
 
