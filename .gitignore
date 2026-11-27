@@ -9,5 +9,8 @@ node_modules/
 frontend/dist/
 IOT training
 firmware
-iot_twostage_final
 benchmarks
+iot_twostage_final/*
+!iot_twostage_final/runs/
+iot_twostage_final/runs/*
+!iot_twostage_final/runs/twostage_final/

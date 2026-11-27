@@ -84,7 +84,7 @@ Payload:
 
 ### Dự báo Two-Stage và vùng né
 
-- Backend đọc `flood_classifier_tidal.ubj` và `depth_regressor_l1.ubj` từ `iot_twostage_final/runs/twostage_final` mặc định. Nếu bộ trọng số nằm nơi khác, đặt `AI_MODEL_DIR` thành đường dẫn tuyệt đối trong `backend/.env`. Hai file không đi kèm Git. Cập nhật môi trường `.\.venv\Scripts\python.exe -m pip install -e '.[test]'` và khởi động lại backend sau khi đổi trọng số.
+- Backend đọc `flood_classifier_tidal.ubj` và `depth_regressor_l1.ubj` từ `iot_twostage_final/runs/twostage_final` mặc định (đã đi kèm trong repo). Nếu muốn dùng bộ trọng số ở nơi khác, đặt `AI_MODEL_DIR` thành đường dẫn tuyệt đối trong `backend/.env`. Cập nhật môi trường `.\.venv\Scripts\python.exe -m pip install -e '.[test]'` và khởi động lại backend sau khi đổi trọng số.
 - Với trạm fresh, dự báo dùng bin 5 phút đã hoàn tất, cần các mốc 0, −5, −10, −30 phút và tối thiểu 4/6 bin gần nhất. Thiếu lịch sử, chuỗi có dấu hiệu lỗi hoặc không tải được model thì không tạo vùng AI; quy tắc theo số đo không đổi.
 - `FLOOD_ALERT` (xác suất từ 80% **hoặc** độ sâu dự báo từ 10 cm) tạo `predicted_danger` và vùng né. `PRE_ALERT` (xác suất từ 60% khi chưa tới `FLOOD_ALERT`) chỉ là cảnh báo AI. Nếu số đo đã vượt ngưỡng nguy hiểm của trạm, vùng né vẫn được gắn nhãn theo số đo. Tuyến đã hiển thị được đánh dấu lỗi thời khi vùng né đổi; người dùng cần tính lại.
 - Ngưỡng AI 10 cm không phải ngưỡng nguy hiểm cấu hình của trạm. Model được train trên FloodNet; chưa hiệu chuẩn cho trạm địa phương, không dùng để khẳng định đường an toàn. Điểm demo có tốc độ dâng dương dùng chuỗi mô phỏng, không phải số đo thật.
