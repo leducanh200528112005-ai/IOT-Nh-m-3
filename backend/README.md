@@ -74,13 +74,21 @@ Payload:
 ## 4. Quy tắc trạng thái
 
 - `< 10 cm`: normal; `10–20 cm`: warning; `> 20 cm`: danger, theo cấu hình từng trạm.
-- Mặc định quá 15 giây: stale. Lỗi cảm biến: invalid. Chưa có dữ liệu: missing.
+- Mặc định quá 120 giây (`DATA_STALE_SECONDS`): stale. Lỗi cảm biến: invalid. Chưa có dữ liệu: missing.
 - Khi chất lượng không fresh, hazard_state là unknown, không phải normal.
 - Số đo có timestamp được sắp theo thời điểm đo để tránh bản tin cũ đến muộn ghi đè trạng thái mới.
 - Khi mất dữ liệu và số đo hợp lệ cuối là nguy hiểm, giữ vùng cấm, gắn `retained_due_to_uncertainty`.
 - `routing_data_sufficient = false` nếu thiếu trạm hoạt động hoặc có bất kỳ trạm hoạt động nào không fresh.
 - Vùng cấm là giả định thử nghiệm; không bảo đảm phạm vi ngập thực. Buffer theo mét dùng phép chiếu cục bộ trước khi đổi sang GeoJSON `[longitude, latitude]`.
 - Chưa có hàng đợi lưu bền/gửi bù. MQTT ACK không đảm bảo DB đã ghi thành công; lỗi DB được ghi log. Nếu cần độ tin cậy cao hơn phải bổ sung cơ chế này.
+
+### Dự báo Two-Stage và vùng né
+
+- Backend đọc `flood_classifier_tidal.ubj` và `depth_regressor_l1.ubj` từ `iot_twostage_final/runs/twostage_final` mặc định. Nếu bộ trọng số nằm nơi khác, đặt `AI_MODEL_DIR` thành đường dẫn tuyệt đối trong `backend/.env`. Hai file không đi kèm Git. Cập nhật môi trường `.\.venv\Scripts\python.exe -m pip install -e '.[test]'` và khởi động lại backend sau khi đổi trọng số.
+- Với trạm fresh, dự báo dùng bin 5 phút đã hoàn tất, cần các mốc 0, −5, −10, −30 phút và tối thiểu 4/6 bin gần nhất. Thiếu lịch sử, chuỗi có dấu hiệu lỗi hoặc không tải được model thì không tạo vùng AI; quy tắc theo số đo không đổi.
+- `FLOOD_ALERT` (xác suất từ 80% **hoặc** độ sâu dự báo từ 10 cm) tạo `predicted_danger` và vùng né. `PRE_ALERT` (xác suất từ 60% khi chưa tới `FLOOD_ALERT`) chỉ là cảnh báo AI. Nếu số đo đã vượt ngưỡng nguy hiểm của trạm, vùng né vẫn được gắn nhãn theo số đo. Tuyến đã hiển thị được đánh dấu lỗi thời khi vùng né đổi; người dùng cần tính lại.
+- Ngưỡng AI 10 cm không phải ngưỡng nguy hiểm cấu hình của trạm. Model được train trên FloodNet; chưa hiệu chuẩn cho trạm địa phương, không dùng để khẳng định đường an toàn. Điểm demo có tốc độ dâng dương dùng chuỗi mô phỏng, không phải số đo thật.
+- Runtime giữ cách mã hóa thời gian của classifier đóng gói: pipeline huấn luyện dùng timestamp microsecond nhưng chia như nanosecond, nên đặc trưng triều không biểu diễn đúng chu kỳ theo giờ thực. Muốn sửa cần huấn luyện và đánh giá lại classifier, không chỉ đổi công thức lúc suy luận.
 
 ## 5. Kiểm thử
 

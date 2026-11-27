@@ -160,7 +160,7 @@ export default function StationsPage() {
     </aside>
     <main className="map-wrap">
       <MapView stations={flood.data?.stations ?? []} zones={flood.data?.flood_zones ?? null}
-        zonesKey={flood.version ?? 'none'} origin={null} destination={null} routePath={null} routeOutdated={false}
+        zonesKey={flood.version ?? 'none'} origin={null} destination={null} routePath={null}
         pickMode={picking && !busy ? 'demo' : null} selectedId={selected} onPick={pick} onSelectStation={choose}
         onMoveStation={busy ? undefined : move} />
       {picking && <div className="pick-hint" role="status">Bấm bản đồ để điền tọa độ, rồi bấm Lưu trạm.</div>}

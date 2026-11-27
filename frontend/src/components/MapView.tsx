@@ -6,6 +6,7 @@ import { MAP_CENTER, MAP_ZOOM, TILE_ATTRIBUTION, TILE_URL } from '../config';
 import type { LatLng, Station } from '../types';
 import { formatTime } from '../utils/format';
 import { LEVEL_INFO, QUALITY_LABEL, displayLevel } from '../utils/status';
+import AiForecastSummary from './AiForecastSummary';
 
 export type PickMode = 'origin' | 'destination' | 'demo' | null;
 
@@ -29,7 +30,6 @@ interface Props {
   selectedRouteId?: string;
   onSelectRoute?: (id: string) => void;
   warningZones?: FeatureCollection;
-  routeOutdated: boolean;
   pickMode: PickMode;
   selectedId: string | null;
   onPick: (p: LatLng) => void;
@@ -102,7 +102,7 @@ export default function MapView(p: Props) {
       )}
       {p.routePaths?.filter(({ id }) => id !== p.selectedRouteId).map(({ id, path }) => (
         <Polyline key={id} positions={path} bubblingMouseEvents={false} interactive={!p.pickMode}
-          pathOptions={{ color: p.routeOutdated ? '#8a949e' : '#526c9c', weight: 5, opacity: 0.5, dashArray: '8 6' }}
+          pathOptions={{ color: '#8a949e', weight: 5, opacity: 0.5, dashArray: '8 6' }}
           eventHandlers={{ click: () => p.onSelectRoute?.(id) }}
         />
       ))}
@@ -111,11 +111,7 @@ export default function MapView(p: Props) {
           <Polyline
             positions={activePath}
             interactive={false}
-            pathOptions={
-              p.routeOutdated
-                ? { color: '#8a949e', weight: 6, opacity: 0.8, dashArray: '10 8' }
-                : { color: '#0b6b8a', weight: 6, opacity: 0.9 }
-            }
+            pathOptions={{ color: '#1463d6', weight: 6, opacity: 0.95 }}
           />
         )}
       </Pane>
@@ -143,14 +139,10 @@ export default function MapView(p: Props) {
                 },
               }}
             >
-              <Tooltip>
+              <Tooltip className="station-tooltip" key={String(selected)} permanent={selected}>
                 <strong>{s.name}</strong><br />
-                Kịch bản mô phỏng · {LEVEL_INFO[lv].label} · {s.water_depth_cm} cm
-                {s.ai_prediction && (
-                  <div>
-                    <strong>AI dự báo:</strong> sau 15p: {s.ai_prediction.predicted_15m}cm | xác suất vượt ngưỡng nguy hiểm: {s.ai_prediction.danger_probability}%
-                  </div>
-                )}
+                Kịch bản mô phỏng · Hiện tại: {s.water_depth_cm} cm · {LEVEL_INFO[lv].label}
+                <AiForecastSummary prediction={s.ai_prediction} />
               </Tooltip>
             </Marker>
           );
@@ -160,9 +152,10 @@ export default function MapView(p: Props) {
             <strong>{s.name}</strong> · Trạm thực địa
             <br />
             {LEVEL_INFO[lv].label}
-            {s.water_depth_cm != null && s.data_quality !== 'missing' ? `, ${s.water_depth_cm} cm` : ''}
+            {s.water_depth_cm != null && s.data_quality !== 'missing' ? ` · Số đo: ${s.water_depth_cm} cm` : ''}
             <br />
             {QUALITY_LABEL[s.data_quality]} · {formatTime(s.measured_at ?? s.received_at)}
+            <AiForecastSummary prediction={s.ai_prediction} />
           </>
         );
         const style = {
@@ -192,7 +185,7 @@ export default function MapView(p: Props) {
                 },
               }}
             >
-              <Tooltip>{tooltip}</Tooltip>
+              <Tooltip className="station-tooltip">{tooltip}</Tooltip>
             </Marker>
           );
         }
@@ -204,7 +197,7 @@ export default function MapView(p: Props) {
             eventHandlers={{ click: () => p.onSelectStation(s.id) }}
             pathOptions={style}
           >
-            <Tooltip>{tooltip}</Tooltip>
+            <Tooltip className="station-tooltip" key={String(selected)} permanent={selected}>{tooltip}</Tooltip>
           </CircleMarker>
         );
       })}

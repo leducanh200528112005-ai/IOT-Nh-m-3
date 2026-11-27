@@ -13,14 +13,14 @@ dependencies = [
   "httpx>=0.28,<1",
   # AI runtime
   "numpy>=2.0,<3",
-  "joblib>=1.4,<2",
-  "scikit-learn>=1.9.1,<1.10",
+  "xgboost>=3.2,<4",
   # routing.py import trực tiếp
   "anyio>=4,<5",
 ]
 
 [project.optional-dependencies]
 test = ["pytest>=8,<10", "httpx>=0.28,<1"]
+legacy-ai = ["joblib>=1.4,<2", "scikit-learn>=1.9.1,<1.10"]
 # riêng script đọc cổng COM ESP32
 hardware = ["pyserial>=3.5,<4"]
 

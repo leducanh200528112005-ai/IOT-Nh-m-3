@@ -143,7 +143,6 @@ export default function DemoPage() {
           origin={null}
           destination={null}
           routePath={null}
-          routeOutdated={false}
           pickMode={picking && !demo.busy ? 'demo' : null}
           selectedId={selected}
           onPick={(p) => applyCoordinate(p)}

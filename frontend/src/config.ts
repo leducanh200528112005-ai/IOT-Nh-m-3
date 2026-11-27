@@ -1,4 +1,5 @@
 ﻿const env = import.meta.env;
+export const REPLAY_LABEL: string = env.VITE_REPLAY_LABEL ?? '';
 
 export const API_BASE_URL: string = (env.VITE_API_BASE_URL ?? '').replace(/\/$/, '');
 export const POLL_INTERVAL_MS: number = Math.min(Math.max(Number(env.VITE_POLL_INTERVAL_MS) || 4000, 3000), 5000);

@@ -173,7 +173,8 @@ def test_crud_and_snapshots_in_postgresql():
             assert identifier not in [s["id"] for s in client.get("/api/flood-zones?source=demo").json()["stations"]]
             hist = client.get(f"/api/flood-zones/{identifier}/history?source=demo")
             assert hist.status_code == 200
-            assert len(hist.json()["points"]) == 5
+            assert len(hist.json()["points"]) == 3
+            assert not any(item["is_forecast"] for item in hist.json()["points"])
 
             batch = client.post("/api/demo-points/batch", json=[
                 {"name": "Batch-1-" + uuid4().hex[:6], "latitude": 20.98, "longitude": 105.77, "water_depth_cm": 5},

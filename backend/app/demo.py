@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Header, Response
 from pydantic import ValidationError
 from sqlalchemy import delete, func, select, text
 
-from app.ai.predictor import predict_flood_risk
+from app.ai.predictor import demo_prediction, is_flood_alert
 from app.flood import circle, classify, snapshot, warning_zone
 from app.models import DemoPoint
 from app.routing import RoutingError
@@ -26,27 +26,24 @@ def _acquire_demo_lock(session):
 
 
 def selected_snapshot(session, settings, source="real", include_real=False):
+    now = datetime.now(timezone.utc)
     if source == "real":
         if include_real:
             raise RoutingError("INVALID_INPUT", "include_real chỉ dùng với source=demo.")
-        data = snapshot(session, settings.data_stale_seconds)
+        data = snapshot(session, settings.data_stale_seconds, settings.ai_model_dir)
     else:
         require_demo(settings)
-        data = snapshot(session, settings.data_stale_seconds) if include_real else {
-            "generated_at": datetime.now(timezone.utc), "stations": [],
+        data = snapshot(session, settings.data_stale_seconds, settings.ai_model_dir) if include_real else {
+            "generated_at": now, "stations": [],
             "flood_zones": {"type": "FeatureCollection", "features": []},
             "warning_zones": {"type": "FeatureCollection", "features": []},
         }
         for point in session.scalars(select(DemoPoint).where(DemoPoint.is_active).order_by(DemoPoint.id)):
             hazard = classify(point.water_depth_cm, point.warning_threshold_cm, point.danger_threshold_cm)
             rise_rate = float(getattr(point, "rise_rate_cm_min", 0.0) or 0.0)
-            ai_info = None
-            if rise_rate > 0:
-                lag_10 = max(0.0, point.water_depth_cm - rise_rate * 10.0)
-                lag_5 = max(0.0, point.water_depth_cm - rise_rate * 5.0)
-                ai_info = predict_flood_risk(point.water_depth_cm, lag_5, lag_10, point.danger_threshold_cm)
-                if hazard != "danger" and ai_info["is_predicted_danger"]:
-                    hazard = "predicted_danger"
+            ai_info = demo_prediction(settings.ai_model_dir, point, now) if rise_rate > 0 else None
+            if hazard != "danger" and is_flood_alert(ai_info):
+                hazard = "predicted_danger"
 
             data["stations"].append({
                 "id": point.id, "name": point.name, "source": "demo",
@@ -68,7 +65,7 @@ def selected_snapshot(session, settings, source="real", include_real=False):
                         "retained_due_to_uncertainty": False,
                         "is_predicted": is_predicted,
                         "warning_message": ai_info["warning_message"] if is_predicted and ai_info else None,
-                        "predicted_15m": ai_info["predicted_15m"] if ai_info else None,
+                        "predicted_depth_cm": ai_info["predicted_depth_cm"] if is_predicted else None,
                     },
                 })
             elif hazard == "warning":

@@ -10,10 +10,6 @@ function pointLevel(
     return liveStation.hazard_state;
   }
   if (point.water_depth_cm >= point.danger_threshold_cm) return 'danger';
-  const rate = point.rise_rate_cm_min ?? 0;
-  if (rate >= 0.5 || (rate > 0 && point.water_depth_cm + rate * 15 >= point.danger_threshold_cm)) {
-    return 'predicted_danger';
-  }
   if (point.water_depth_cm >= point.warning_threshold_cm) return 'warning';
   return 'normal';
 }

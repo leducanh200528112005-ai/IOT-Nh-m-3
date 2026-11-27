@@ -13,6 +13,19 @@ export interface LatLng {
   lng: number;
 }
 
+export type AiPrediction =
+  | {
+      status: 'ok';
+      decision_at: string;
+      target_at: string;
+      predicted_depth_cm: number;
+      flood_probability: number;
+      flood_threshold_cm: number;
+      alert_level: 'NORMAL' | 'PRE_ALERT' | 'FLOOD_ALERT';
+      warning_message: string | null;
+    }
+  | { status: 'insufficient_history' | 'sensor_fault' | 'model_unavailable' };
+
 export interface Station {
   source?: 'real' | 'demo';
   id: string;
@@ -26,15 +39,7 @@ export interface Station {
   exclusion_radius_m?: number;
   warning_threshold_cm?: number;
   danger_threshold_cm?: number;
-  ai_prediction?: {
-    depth_current: number;
-    rate_cm_per_min: number;
-    predicted_15m: number;
-    predicted_30m: number;
-    danger_probability: number;
-    is_predicted_danger: boolean;
-    warning_message: string | null;
-  };
+  ai_prediction?: AiPrediction | null;
   measured_at: string | null;
   received_at: string | null;
   updated_at?: string | null;

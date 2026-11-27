@@ -5,7 +5,7 @@ from shapely.geometry import Point, mapping
 from shapely import transform
 from sqlalchemy import func, select
 
-from app.ai.predictor import predict_flood_risk
+from app.ai.predictor import LOOKBACK, decision_time, is_flood_alert, predict_flood_risk
 from app.models import Measurement, Station
 
 
@@ -30,45 +30,57 @@ def warning_zone(point, source: str, depth_cm: float) -> dict:
     }}
 
 
-def snapshot(session, stale_seconds: int) -> dict:
+def measurement_order():
+    return func.coalesce(Measurement.measured_at, Measurement.received_at).desc(), Measurement.id.desc()
+
+
+def latest_measurement(session, station_id):
+    # Unsynchronized messages use received_at for ordering, but cannot establish freshness.
+    return session.scalar(
+        select(Measurement).where(Measurement.station_id == station_id)
+        .order_by(*measurement_order()).limit(1)
+    )
+
+
+def measurement_quality(latest, now, stale_seconds: int) -> str:
+    if latest is None:
+        return "missing"
+    if not latest.sensor_ok:
+        return "invalid"
+    if latest.measured_at is None or (now - latest.measured_at).total_seconds() > stale_seconds:
+        return "stale"
+    return "fresh"
+
+
+def station_prediction(session, station_id, now, model_dir) -> dict | None:
+    if model_dir is None:
+        return None
+    cutoff = decision_time(now)
+    rows = session.execute(
+        select(Measurement.measured_at, Measurement.water_depth_cm)
+        .where(Measurement.station_id == station_id,
+               Measurement.measured_at > cutoff - LOOKBACK, Measurement.measured_at <= cutoff)
+        .order_by(Measurement.measured_at, Measurement.id)
+    )
+    return predict_flood_risk(model_dir, cutoff, rows)
+
+
+def snapshot(session, stale_seconds: int, model_dir=None) -> dict:
     now = datetime.now(timezone.utc)
     stations, features, warnings = [], [], []
     for station in session.scalars(select(Station).where(Station.is_active).order_by(Station.id)):
-        # Timestamped messages are ordered by event time, not arrival time.
-        # Unsynchronized messages use received_at, but cannot establish freshness.
-        latest = session.scalar(
-            select(Measurement).where(Measurement.station_id == station.id)
-            .order_by(func.coalesce(Measurement.measured_at, Measurement.received_at).desc(), Measurement.id.desc())
-            .limit(1)
-        )
-        quality, hazard = "missing", "unknown"
+        latest = latest_measurement(session, station.id)
+        quality, hazard = measurement_quality(latest, now, stale_seconds), "unknown"
         ai_info = None
-        if latest:
-            if not latest.sensor_ok:
-                quality = "invalid"
-            elif latest.measured_at is None or (now - latest.measured_at).total_seconds() > stale_seconds:
-                quality = "stale"
-            else:
-                quality = "fresh"
-                hazard = classify(latest.water_depth_cm, station.warning_threshold_cm, station.danger_threshold_cm)
-                
-                # AI dự báo nguy cơ ngập lụt sớm từ chuỗi số đo lịch sử
-                ai_info = None
-                recent = session.scalars(
-                    select(Measurement).where(Measurement.station_id == station.id, Measurement.sensor_ok.is_(True))
-                    .order_by(func.coalesce(Measurement.measured_at, Measurement.received_at).desc(), Measurement.id.desc())
-                    .limit(10)
-                ).all()
-                if len(recent) >= 2 and latest.water_depth_cm is not None:
-                    lag_10 = recent[-1].water_depth_cm or latest.water_depth_cm
-                    lag_5 = recent[len(recent) // 2].water_depth_cm or latest.water_depth_cm
-                    ai_info = predict_flood_risk(latest.water_depth_cm, lag_5, lag_10, station.danger_threshold_cm)
-                    if hazard != "danger" and ai_info["is_predicted_danger"]:
-                        hazard = "predicted_danger"
+        if quality == "fresh":
+            hazard = classify(latest.water_depth_cm, station.warning_threshold_cm, station.danger_threshold_cm)
+            ai_info = station_prediction(session, station.id, now, model_dir)
+            if hazard != "danger" and is_flood_alert(ai_info):
+                hazard = "predicted_danger"
         # Keep the last confirmed danger zone if the latest data becomes unusable.
         last_valid = session.scalar(
             select(Measurement).where(Measurement.station_id == station.id, Measurement.sensor_ok.is_(True))
-            .order_by(func.coalesce(Measurement.measured_at, Measurement.received_at).desc(), Measurement.id.desc()).limit(1)
+            .order_by(*measurement_order()).limit(1)
         )
         retained = quality != "fresh" and last_valid is not None and last_valid.water_depth_cm >= station.danger_threshold_cm
         if hazard in ("danger", "predicted_danger") or retained:
@@ -77,7 +89,7 @@ def snapshot(session, stale_seconds: int) -> dict:
                 "station_id": station.id, "radius_m": station.exclusion_radius_m, "retained_due_to_uncertainty": retained, "source": "real",
                 "is_predicted": is_predicted,
                 "warning_message": ai_info["warning_message"] if is_predicted and ai_info else None,
-                "predicted_15m": ai_info["predicted_15m"] if ai_info else None,
+                "predicted_depth_cm": ai_info["predicted_depth_cm"] if is_predicted else None,
             }})
         elif hazard == "warning":
             warnings.append(warning_zone(station, "real", latest.water_depth_cm))

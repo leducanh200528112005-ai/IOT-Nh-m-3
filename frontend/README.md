@@ -12,7 +12,7 @@ npm run build
 
 ## Hợp đồng dữ liệu (xem src/types.ts)
 - Mọi GeoJSON dùng thứ tự `[lng, lat]`; chuyển sang `[lat, lng]` duy nhất ở `src/utils/geo.ts`.
-- Bản đồ chính gọi API thật. Backend cần chạy tại `http://localhost:8000` (đổi `VITE_PROXY_TARGET` nếu cần). Khi deploy cần cấu hình reverse proxy `/api` hoặc `VITE_API_BASE_URL` và CORS phía backend. Riêng trang `/forecast` là phát lại lịch sử từ file cục bộ, không gọi API live; xem phần dưới.
+- Bản đồ chính gọi API thật. Backend cần chạy tại `http://localhost:8000` (đổi `VITE_PROXY_TARGET` nếu cần). Khi deploy cần cấu hình reverse proxy `/api` hoặc `VITE_API_BASE_URL` và CORS phía backend.
 - Dữ liệu dùng trực tiếp schema backend: `generated_at`, `stations`, `flood_zones`, `routing_data_sufficient`.
 - `hazard_state`: `normal / warning / danger / unknown`; `data_quality`: `fresh / stale / invalid / missing`. Frontend không tự tính mức ngập; dữ liệu không fresh hiển thị xám/không rõ.
 - Tìm đường gửi `start/end` với `latitude/longitude`; đọc `route`, `distance_m`, `duration_s`, `calculated_at` và hiển thị cảnh báo backend. Lỗi API được đọc từ `error.code/message`.
@@ -45,13 +45,7 @@ Mặc định dùng tile OSM; cần giữ attribution và tuân thủ chính sá
 - Sau khi tạo trạm, nạp cùng `device_id` vào firmware ESP32. Mosquitto dùng chung tài khoản `station`, không cần sửa ACL.
 - API này chưa có đăng nhập và sửa được trạm thật: chỉ dùng local/LAN tin cậy.
 
-# Dự báo độ sâu thử nghiệm (phát lại cục bộ)
+# Dự báo Two-Stage trên bản đồ
 
-- Mở `/forecast` hoặc liên kết **Dự báo độ sâu thử nghiệm** từ bản đồ chính.
-- Tạo file bằng `IOT training/analysis/export_forecast_replay.py`, rồi chọn `forecast-replay-local.json` từ thư mục `IOT training/analysis/replay_exports/<run>/`.
-- File chỉ đọc trong trình duyệt; không có endpoint upload, không lưu localStorage và không đưa vào `public`. Không commit/chia sẻ dữ liệu dẫn xuất khi chưa làm rõ quyền FloodNet.
-- Hiển thị tại vị trí trạm NYC, có timeline, độ sâu hiện tại/dự kiến, xu hướng và baseline. Không ghép với ESP32 hoặc dùng cho định tuyến/cảnh báo thật.
-- Gần ngưỡng = 8–<10 cm; ≥10 cm = đạt/vượt ngưỡng nghiên cứu. Đây không là chứng nhận đường an toàn. Dự báo hướng đến số đo cuối bin `(t+5,t+10 phút]`.
-- Chưa hiệu chuẩn khoảng dự báo: MAE và P90 lỗi hồi cứu không phải bảo đảm từng lần. Mốc trống là không có cửa sổ validation hợp lệ, không nhất thiết cảm biến mất số đo.
-- `npm test` chạy test schema/quy tắc hiển thị bằng Node hỗ trợ TypeScript stripping (đã kiểm tra Node 24); `npm run build` kiểm tra TypeScript và build như cũ. Không thêm thư viện runtime hoặc sửa backend.
-- Chi tiết: [Bản đồ và độ chính xác](../IOT%20training/analysis/KET_QUA_BAN_DO_DU_BAO_DO_SAU.md).
+- Bấm marker để xem số đo hiện tại, độ sâu dự báo sau 10 phút, giờ dự báo và xác suất đạt ngưỡng mô hình 10 cm. Hộp thoại lịch sử hiển thị điểm dự báo nếu có.
+- Vùng tím là vùng định tuyến tự né do AI; vùng đỏ dựa trên số đo. Cảnh báo sớm không tự tạo vùng né. Thiếu lịch sử, cảm biến lỗi hoặc thiếu trọng số sẽ hiển thị không có dự báo, không có nghĩa là đường an toàn.

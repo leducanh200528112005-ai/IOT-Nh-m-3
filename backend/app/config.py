@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     mqtt_enabled: bool = True
     mqtt_client_id: str = "flood-backend"
     data_stale_seconds: int = Field(default=120, gt=0)
+    ai_model_dir: Path = Path(__file__).resolve().parents[2] / "iot_twostage_final" / "runs" / "twostage_final"
     cors_origins: list[str] = ["http://localhost:5173"]
     ors_api_key: SecretStr = SecretStr("")
     ors_base_url: str = "https://api.heigit.org/openrouteservice"

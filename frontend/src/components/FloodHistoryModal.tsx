@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { fetchFloodHistory } from '../api/routeApi';
 import type { FloodHistoryResponse } from '../types';
+import AiForecastSummary from './AiForecastSummary';
 
 interface Props {
   pointId: string;
@@ -138,14 +139,7 @@ export default function FloodHistoryModal({ pointId, source, onClose }: Props) {
               </svg>
             )}
 
-            {data.ai_prediction && (
-              <div className="msg info">
-                <strong>🤖 AI Dự báo:</strong> tốc độ {data.ai_prediction.rate_cm_per_min > 0 ? '+' : ''}
-                {(data.ai_prediction.rate_cm_per_min * 10).toFixed(1)} cm/10p · Sau 15p:{' '}
-                <b>{data.ai_prediction.predicted_15m} cm</b> · Sau 30p: <b>{data.ai_prediction.predicted_30m} cm</b> · Xác suất ngập đỏ:{' '}
-                <b>{data.ai_prediction.danger_probability}%</b>
-              </div>
-            )}
+            <div className="msg info"><AiForecastSummary prediction={data.ai_prediction} /></div>
           </>
         )}
       </div>

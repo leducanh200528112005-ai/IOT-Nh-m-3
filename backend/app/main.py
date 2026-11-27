@@ -15,10 +15,10 @@ from sqlalchemy import create_engine, select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import sessionmaker
 
-from app.ai.predictor import predict_flood_risk
+from app.ai.predictor import demo_prediction
 from app.config import Settings
 from app.demo import create_demo_router, require_demo, selected_snapshot
-from app.flood import classify, snapshot
+from app.flood import latest_measurement, measurement_order, measurement_quality, snapshot, station_prediction
 from app.models import DemoPoint, Measurement, Station
 from app.mqtt import create_client
 from app.routing import RoutingError, async_find_route
@@ -225,6 +225,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/flood-zones/{point_id}/history")
     def flood_history(point_id: str, source: Literal["real", "demo"] = "real", limit: int = Query(default=36, ge=2, le=100)):
+        def with_forecast(points, prediction):
+            if prediction and prediction["status"] == "ok":
+                points.append({"label": "+10p (AI)", "depth_cm": prediction["predicted_depth_cm"], "is_forecast": True})
+            return points
+
+        now = datetime.now(timezone.utc)
         with sessions() as session:
             if source == "demo":
                 require_demo(settings)
@@ -235,9 +241,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 d_now = float(pt.water_depth_cm)
                 d_10 = round(max(0.0, d_now - rate * 10.0), 1)
                 d_5 = round(max(0.0, d_now - rate * 5.0), 1)
-                ai_info = predict_flood_risk(d_now, d_5, d_10, pt.danger_threshold_cm) if rate > 0 else None
-                d_15 = ai_info["predicted_15m"] if ai_info else round(d_now, 1)
-                d_30 = ai_info["predicted_30m"] if ai_info else round(d_now, 1)
+                ai_info = demo_prediction(settings.ai_model_dir, pt, now)
                 return {
                     "id": pt.id,
                     "name": pt.name,
@@ -245,13 +249,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     "warning_threshold_cm": pt.warning_threshold_cm,
                     "danger_threshold_cm": pt.danger_threshold_cm,
                     "ai_prediction": ai_info,
-                    "points": [
+                    "points": with_forecast([
                         {"label": "-10p", "depth_cm": d_10, "is_forecast": False},
                         {"label": "-5p", "depth_cm": d_5, "is_forecast": False},
                         {"label": "Hiện tại", "depth_cm": round(d_now, 1), "is_forecast": False},
-                        {"label": "+15p (AI)", "depth_cm": d_15, "is_forecast": True},
-                        {"label": "+30p (AI)", "depth_cm": d_30, "is_forecast": True},
-                    ],
+                    ], ai_info),
                 }
 
             station = session.get(Station, point_id)
@@ -261,7 +263,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 session.scalars(
                     select(Measurement)
                     .where(Measurement.station_id == point_id, Measurement.sensor_ok.is_(True))
-                    .order_by(Measurement.id.desc())
+                    .order_by(*measurement_order())
                     .limit(limit)
                 )
             )
@@ -274,14 +276,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     "depth_cm": round(float(row.water_depth_cm or 0.0), 1),
                     "is_forecast": False,
                 })
+            latest = latest_measurement(session, station.id)
+            ai_info = (
+                station_prediction(session, station.id, now, settings.ai_model_dir)
+                if measurement_quality(latest, now, settings.data_stale_seconds) == "fresh" else None
+            )
             return {
                 "id": station.id,
                 "name": station.name,
                 "source": "real",
                 "warning_threshold_cm": station.warning_threshold_cm,
                 "danger_threshold_cm": station.danger_threshold_cm,
-                "ai_prediction": None,
-                "points": points,
+                "ai_prediction": ai_info,
+                "points": with_forecast(points, ai_info),
             }
 
     @app.get("/api/admin/overview")
@@ -290,7 +297,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             with sessions() as session:
                 all_stations = list(session.scalars(select(Station)))
-                real_snap = snapshot(session, settings.data_stale_seconds)
+                real_snap = snapshot(session, settings.data_stale_seconds, settings.ai_model_dir)
                 all_demo = list(session.scalars(select(DemoPoint))) if settings.demo_enabled else []
                 demo_snap = selected_snapshot(session, settings, "demo", False) if settings.demo_enabled else {"stations": [], "flood_zones": {"features": []}}
         except SQLAlchemyError:
