@@ -20,7 +20,7 @@ class Telemetry(BaseModel):
         if self.measured_at is not None:
             if self.measured_at.utcoffset() is None:
                 raise ValueError("measured_at requires timezone")
-            if self.measured_at > datetime.now(timezone.utc) + timedelta(seconds=30):
+            if self.measured_at > datetime.now(timezone.utc) + timedelta(seconds=120):
                 raise ValueError("measured_at is in the future")
         return self
 
