@@ -103,15 +103,15 @@ def test_async_ranks_all_valid_ors_routes_using_latest_warning_zones():
     assert result["route"] == first["route"]
 
 
-@pytest.mark.parametrize("extra_seconds, farther_offset, close_limit, expect_farther", [
-    (20, 0.0003, 50, True),
-    (60, 0.0003, 50, True),
-    (90, 0.0003, 50, False),
-    (20, 0.0006, 5, False),  # Both clearances exceed the capped ranking distance.
-    (20, 0.0003, 0, False),  # Disable proximity ranking without hiding measurements.
+@pytest.mark.parametrize("extra_seconds, farther_offset, decay_m, expect_farther", [
+    (20, 0.0003, 50.0, True),
+    (60, 0.0003, 50.0, True),
+    (250, 0.0003, 50.0, False),  # Excessive ETA detour outweighs clearance gain.
+    (20, 0.0006, 50.0, True),   # Continuous decay still distinguishes clearances beyond 50m.
+    (20, 0.0003, 0.0, False),   # Disable clearance risk when decay_m == 0.
 ])
-def test_warning_clearance_ranks_only_within_eta_window_and_cap(
-    extra_seconds, farther_offset, close_limit, expect_farther,
+def test_warning_clearance_ranks_by_continuous_composite_score(
+    extra_seconds, farther_offset, decay_m, expect_farther,
 ):
     close = response().json()["features"][0]
     farther = response([
@@ -124,17 +124,49 @@ def test_warning_clearance_ranks_only_within_eta_window_and_cap(
         warning("warning", box(106.699, 10.7698, 106.701, 10.7699)),
     ]}
     client = Mock(post=Mock(return_value=httpx.Response(200, json={"features": [close, farther]})))
-    result = call(client, [snapshot, snapshot], settings(
-        route_warning_proximity_limit_m=close_limit, route_warning_proximity_eta_tolerance_s=60,
-    ))
+    result = call(client, [snapshot, snapshot], settings(route_clearance_decay_m=decay_m))
     first, second = result["routes"]
     assert first["assessment"]["warning_exposure_m"] == second["assessment"]["warning_exposure_m"] == 0
     assert (first["assessment"]["nearest_warning_zone_distance_m"] >
             second["assessment"]["nearest_warning_zone_distance_m"]) == expect_farther
     assert first["duration_s"] == (300 + extra_seconds if expect_farther else 300)
-    assert result["ranking_parameters"]["warning_proximity_limit_m"] == close_limit
+    assert result["ranking_policy"] == "multi_criteria_flood_risk_v2"
+    assert result["ranking_parameters"]["clearance_decay_m"] == decay_m
     close_route = second if expect_farther else first
     assert close_route["assessment"]["nearest_warning_zone_distance_m"] == pytest.approx(11.1, abs=0.2)
+
+
+def test_depth_weighted_exposure_prefers_shallower_warning_zone():
+    north = response([START, [106.69, 10.772], [106.71, 10.772], END]).json()["features"][0]
+    south = response([START, [106.69, 10.768], [106.71, 10.768], END]).json()["features"][0]
+    shallow_warn = warning("w-shallow", box(106.699, 10.7715, 106.701, 10.7725))
+    shallow_warn["properties"]["water_depth_cm"] = 11.0
+    deep_warn = warning("w-deep", box(106.699, 10.7675, 106.701, 10.7685))
+    deep_warn["properties"]["water_depth_cm"] = 19.0
+    snapshot = data()
+    snapshot["warning_zones"] = {"features": [shallow_warn, deep_warn]}
+    client = Mock(post=Mock(return_value=httpx.Response(200, json={"features": [south, north]})))
+    result = call(client, [snapshot, snapshot], settings())
+    first, second = result["routes"]
+    assert first["assessment"]["warning_exposure_m"] == pytest.approx(second["assessment"]["warning_exposure_m"], abs=1.0)
+    assert first["assessment"]["depth_weighted_exposure_m"] < second["assessment"]["depth_weighted_exposure_m"]
+    assert first["assessment"]["warning_stations"][0]["station_id"] == "w-shallow"
+
+
+def test_vehicle_sensitivity_scales_depth_weighted_exposure():
+    snapshot = data()
+    snapshot["warning_zones"] = {"features": [warning("w1", box(106.699, 10.7695, 106.701, 10.7705))]}
+    scores = {}
+    for vehicle in ("car", "motorcycle", "pedestrian"):
+        req = RouteRequest(
+            start={"longitude": START[0], "latitude": START[1]},
+            end={"longitude": END[0], "latitude": END[1]},
+            vehicle=vehicle,
+        )
+        client = Mock(post=Mock(return_value=httpx.Response(200, json={"features": [response().json()["features"][0]]})))
+        res = find_route(req, settings(), Mock(return_value=snapshot), client)
+        scores[vehicle] = res["routes"][0]["assessment"]["depth_weighted_exposure_m"]
+    assert scores["car"] < scores["motorcycle"] < scores["pedestrian"]
 
 
 def test_warning_clearance_is_unknown_without_warning_zones():
